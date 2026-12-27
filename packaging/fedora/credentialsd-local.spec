@@ -40,8 +40,8 @@ cargo build --offline --locked --release -p credentialsd
 
 %install
 install -Dpm 0755 target/release/credentialsd %{buildroot}%{_libexecdir}/credentialsd-local/credentialsd
-install -d %{buildroot}%{_userunitdir}/xyz.iinuwa.credentialsd.Credentials.service.d
-cat > %{buildroot}%{_userunitdir}/xyz.iinuwa.credentialsd.Credentials.service.d/90-local-rpm.conf <<'UNIT'
+install -d %{buildroot}%{_prefix}/lib/systemd/user/xyz.iinuwa.credentialsd.Credentials.service.d
+cat > %{buildroot}%{_prefix}/lib/systemd/user/xyz.iinuwa.credentialsd.Credentials.service.d/90-local-rpm.conf <<'UNIT'
 [Service]
 ExecStart=
 ExecStart=/usr/libexec/credentialsd-local/credentialsd
@@ -49,4 +49,4 @@ UNIT
 
 %files
 %{_libexecdir}/credentialsd-local/credentialsd
-%{_userunitdir}/xyz.iinuwa.credentialsd.Credentials.service.d/90-local-rpm.conf
+%{_prefix}/lib/systemd/user/xyz.iinuwa.credentialsd.Credentials.service.d/90-local-rpm.conf
