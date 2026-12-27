@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+cd "$(dirname "$0")/../.."
 cd "$(git rev-parse --show-toplevel)"
 version=0.4.0
 out="${1:-$PWD/rpm-sources}"

@@ -22,3 +22,5 @@ webext/add-on/manifest.json
 # IDE
 /.vscode/settings.json
 .idea
+
+/rpm-sources/
