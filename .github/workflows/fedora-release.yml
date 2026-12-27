@@ -1,0 +1,89 @@
+name: Fedora fork release
+
+on:
+  push:
+    tags:
+      - 'fork-v*'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    container: fedora:45
+    steps:
+      - name: Install bootstrap tools
+        run: dnf install -y git tar gzip curl rpm-build dnf5-plugins gcc
+
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Check release tag
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(sed -n 's/^Version:[[:space:]]*//p' packaging/fedora/credentialsd-local.spec)"
+          release="$(sed -n 's/^Release:[[:space:]]*\([0-9]*\).*/\1/p' packaging/fedora/credentialsd-local.spec)"
+          test "${GITHUB_REF_NAME}" = "fork-v${version}-${release}"
+
+      - name: Install RPM build dependencies
+        run: dnf builddep -y packaging/fedora/credentialsd-local.spec
+
+      - name: Install pinned Rust toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo 'RUSTUP_HOME=/opt/rustup' >> "$GITHUB_ENV"
+          echo 'CARGO_HOME=/opt/cargo' >> "$GITHUB_ENV"
+          echo '/opt/cargo/bin' >> "$GITHUB_PATH"
+          export RUSTUP_HOME=/opt/rustup CARGO_HOME=/opt/cargo
+          curl --proto '=https' --tlsv1.2 -fsSL https://sh.rustup.rs -o /tmp/rustup-init.sh
+          sh /tmp/rustup-init.sh -y --profile minimal --default-toolchain none --no-modify-path
+          /opt/cargo/bin/rustup show
+
+      - name: Prepare sources and build RPMs
+        shell: bash
+        env:
+          CARGO_BUILD_JOBS: '2'
+        run: |
+          set -euo pipefail
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          bash packaging/fedora/prepare-sources.sh "$RUNNER_TEMP/rpm-sources"
+          top="$RUNNER_TEMP/rpmbuild"
+          mkdir -p "$top"/{SOURCES,SPECS,RPMS,SRPMS,BUILD,BUILDROOT}
+          cp "$RUNNER_TEMP"/rpm-sources/*.tar.gz "$top/SOURCES/"
+          rpmbuild --define "_topdir $top" -ba packaging/fedora/credentialsd-local.spec
+          mkdir -p dist
+          find "$top/RPMS" "$top/SRPMS" -type f -name '*.rpm' -exec cp -t dist {} +
+          test "$(find dist -name '*.rpm' | wc -l)" -ge 2
+          for rpm in dist/*.rpm; do rpm -K --nosignature "$rpm"; done
+          (cd dist && sha256sum *.rpm > SHA256SUMS)
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fedora-rpms
+          path: dist/*
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: fedora-rpms
+          path: dist
+      - name: Publish prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          cd dist
+          sha256sum -c SHA256SUMS
+          gh release create "$RELEASE_TAG" ./*.rpm SHA256SUMS \
+            --verify-tag --prerelease --title "credentialsd $RELEASE_TAG" \
+            --notes "Fedora 45 x86_64 experimental fork build. Includes the BlueZ adapter discovery and protected-credential authentication fixes. The RPMs are unsigned. The upstream UI and experimental desktop portal remain separate."
